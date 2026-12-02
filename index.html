@@ -50,7 +50,10 @@
 <aside>
   <section class="panel">
     <h2>1. Generar cartones</h2>
-    <label for="qty">¿Cuántos cartones quieres generar juntos?</label>
+    <label for="cardsPerImage">Cartones por imagen generada</label>
+    <input type="number" id="cardsPerImage" min="1" max="12" value="1">
+    <p class="muted" id="lockHint" style="display:none">Bloqueado hasta que uses "Resetear datos".</p>
+    <label for="qty" id="qtyLabel">¿Cuántos cartones quieres generar juntos?</label>
     <input type="number" id="qty" min="1" max="500" value="2">
     <button id="btnGen">Generar cartones</button>
     <p class="muted">Ningún cartón se repite nunca, aunque lo borres de la galería.</p>
@@ -128,7 +131,7 @@
       <button class="light" id="btnSelNone">Quitar selección</button>
       <button class="danger" id="btnDelSel">Borrar seleccionados</button>
       <button class="danger" id="btnClear">Vaciar galería</button>
-      <button class="danger" id="btnResetHistory">Borrar historial</button>
+      <button class="danger" id="btnResetHistory">Resetear datos</button>
     </div>
     <p class="muted" id="empty">Aún no hay cartones. Elige cuántos quieres y pulsa "Generar cartones".</p>
     <div id="gallery" class="gallery"></div>
@@ -160,8 +163,9 @@ function loadState() {
   if (!s) s = {};
   return {
     cards: Array.isArray(s.cards) ? s.cards : [],
-    seen: Array.isArray(s.seen) ? s.seen : [],   // registro de combinaciones usadas (nunca se borra)
+    seen: Array.isArray(s.seen) ? s.seen : [],
     nextId: s.nextId || 1,
+    cardsPerImage: Math.min(12, Math.max(1, parseInt(s.cardsPerImage, 10) || 1)),
     style: { ...DEFAULT_STYLE, ...(s.style || {}) }
   };
 }
@@ -171,6 +175,47 @@ const selected = new Set();
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
 }
+
+function isConfigLocked() {
+  return state.cards.length > 0 || state.seen.length > 0 || state.nextId > 1;
+}
+
+function syncGenerationControls() {
+  const locked = isConfigLocked();
+  $('cardsPerImage').value = state.cardsPerImage;
+  $('cardsPerImage').disabled = locked;
+  $('lockHint').style.display = locked ? 'block' : 'none';
+  if (state.cardsPerImage === 1) {
+    $('qtyLabel').textContent = '¿Cuántos cartones quieres generar juntos?';
+    $('btnGen').textContent = 'Generar cartones';
+  } else {
+    $('qtyLabel').textContent = `¿Cuántas imágenes de ${state.cardsPerImage} cartones quieres generar?`;
+    $('btnGen').textContent = 'Generar imágenes';
+  }
+}
+
+$('cardsPerImage').addEventListener('input', () => {
+  if (isConfigLocked()) {
+    $('cardsPerImage').value = state.cardsPerImage;
+    return;
+  }
+  const val = parseInt($('cardsPerImage').value, 10);
+  if (!Number.isNaN(val)) {
+    state.cardsPerImage = Math.min(12, Math.max(1, val));
+    save();
+    syncGenerationControls();
+  }
+});
+
+$('cardsPerImage').addEventListener('change', () => {
+  if (isConfigLocked()) {
+    $('cardsPerImage').value = state.cardsPerImage;
+    return;
+  }
+  state.cardsPerImage = Math.min(12, Math.max(1, parseInt($('cardsPerImage').value, 10) || 1));
+  save();
+  syncGenerationControls();
+});
 
 /* ---------- Generación de cartones (90 bolas) ---------- */
 function shuffle(arr) {
@@ -215,8 +260,10 @@ function signature(grid) {
 
 $('btnGen').onclick = () => {
   const qty = Math.min(500, Math.max(1, parseInt($('qty').value, 10) || 1));
+  const perImage = state.cardsPerImage || 1;
+  const totalCards = qty * perImage;
   const seen = new Set(state.seen);
-  for (let i = 0; i < qty; i++) {
+  for (let i = 0; i < totalCards; i++) {
     let grid, sig;
     do {
       grid = makeCard();
@@ -227,16 +274,29 @@ $('btnGen').onclick = () => {
   }
   state.seen = [...seen];
   save();
+  syncGenerationControls();
   renderGallery();
 };
 
 /* ---------- Dibujo del cartón (canvas) ---------- */
-function layout(style, hasOwner) {
-  const gx = 40, gw = 820, cw = gw / 9, ch = 96, gh = ch * 3;
-  const gy = style.showTitle ? 130 : 40;
-  const footerH = (style.showId ? 40 : 0) + (hasOwner ? 38 : 0);
-  const H = gy + gh + (footerH ? footerH + 40 : 40);
-  return { W: BASE_W, H, gx, gy, gw, cw, ch, gh };
+function imageLayout(count, style, hasOwner) {
+  const cols = count >= 4 ? 2 : 1;
+  const rows = Math.ceil(count / cols);
+  const margin = 40;
+  const colGap = 40;
+  const gw = 820;
+  const cw = gw / 9;
+  const ch = 96;
+  const gh = ch * 3;
+  const W = margin * 2 + cols * gw + (cols - 1) * colGap;
+  const topY = style.showTitle ? 130 : 40;
+  const idH = style.showId ? 36 : 0;
+  const rowGap = 28;
+  const slotH = gh + idH;
+  const gridAreaH = rows * slotH + (rows - 1) * rowGap;
+  const footerH = hasOwner ? 44 : 0;
+  const H = topY + gridAreaH + (footerH ? footerH + 30 : 40);
+  return { W, H, cols, rows, margin, colGap, rowGap, topY, gw, cw, ch, gh, slotH };
 }
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -348,18 +408,18 @@ function drawChristmasDecor(ctx, L, style) {
   flakes.forEach(([fx, fy, fr, fa]) => drawSnowflake(ctx, fx, fy, fr, '#ffffff', fa));
 
   if (style.showTitle) {
-    drawStar(ctx, 210, 62, 14, style.titleColor, 0.9);
-    drawStar(ctx, L.W - 210, 62, 14, style.titleColor, 0.9);
+    drawStar(ctx, L.W / 2 - 240, 62, 14, style.titleColor, 0.9);
+    drawStar(ctx, L.W / 2 + 240, 62, 14, style.titleColor, 0.9);
   }
 
   drawHolly(ctx, 32, 34, 34, false);
   drawHolly(ctx, L.W - 32, 34, 34, true);
 }
 
-function renderCard(card, style, scale = 1, opaque = false) {
-  const ownerName = (card.owner || '').trim();
+function renderImage(cards, style, scale = 1, opaque = false) {
+  const ownerName = (cards[0]?.owner || '').trim();
   const hasOwner = style.showOwner && Boolean(ownerName);
-  const L = layout(style, hasOwner);
+  const L = imageLayout(cards.length, style, hasOwner);
   const cv = document.createElement('canvas');
   cv.width = Math.round(L.W * scale);
   cv.height = Math.round(L.H * scale);
@@ -380,11 +440,11 @@ function renderCard(card, style, scale = 1, opaque = false) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  // Título (se reduce el tamaño si es muy largo)
   if (style.showTitle && style.title && style.title.trim()) {
     let size = 64;
     ctx.font = `bold ${size}px ${family}`;
-    while (ctx.measureText(style.title).width > L.gw && size > 20) {
+    const maxTitleW = L.W - L.margin * 2;
+    while (ctx.measureText(style.title).width > maxTitleW && size > 20) {
       size -= 4;
       ctx.font = `bold ${size}px ${family}`;
     }
@@ -392,71 +452,104 @@ function renderCard(card, style, scale = 1, opaque = false) {
     ctx.fillText(style.title, L.W / 2, 62);
   }
 
-  // Cuadrícula 3 x 9
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 9; c++) {
-      const x = L.gx + c * L.cw;
-      const y = L.gy + r * L.ch;
-      ctx.fillStyle = style.cellBg;
-      ctx.fillRect(x, y, L.cw, L.ch);
-      ctx.strokeStyle = style.lineColor;
-      ctx.lineWidth = style.gridWidth;
-      ctx.strokeRect(x, y, L.cw, L.ch);
-      const n = card.grid[r][c];
-      if (n !== null) {
-        ctx.fillStyle = style.textColor;
-        ctx.font = `bold 44px ${family}`;
-        ctx.fillText(String(n), x + L.cw / 2, y + L.ch / 2 + 2);
+  const footerColor = style.christmas ? style.titleColor : style.textColor;
+
+  cards.forEach((card, idx) => {
+    const rIdx = Math.floor(idx / L.cols);
+    const cIdx = idx % L.cols;
+    const isCenteredSingle = L.cols === 2 && cards.length % 2 === 1 && idx === cards.length - 1;
+    const gx = isCenteredSingle ? (L.W - L.gw) / 2 : L.margin + cIdx * (L.gw + L.colGap);
+    const gy = L.topY + rIdx * (L.slotH + L.rowGap);
+
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 9; c++) {
+        const x = gx + c * L.cw;
+        const y = gy + r * L.ch;
+        ctx.fillStyle = style.cellBg;
+        ctx.fillRect(x, y, L.cw, L.ch);
+        ctx.strokeStyle = style.lineColor;
+        ctx.lineWidth = style.gridWidth;
+        ctx.strokeRect(x, y, L.cw, L.ch);
+        const n = card.grid[r][c];
+        if (n !== null) {
+          ctx.fillStyle = style.textColor;
+          ctx.font = `bold 44px ${family}`;
+          ctx.fillText(String(n), x + L.cw / 2, y + L.ch / 2 + 2);
+        }
       }
     }
-  }
 
-  let footerY = L.gy + L.gh + 40;
-  const footerColor = style.christmas ? style.titleColor : style.textColor;
-  if (style.showId) {
-    ctx.fillStyle = footerColor;
-    ctx.font = `600 24px ${family}`;
-    ctx.fillText(`Cartón Nº ${pad(card.id)}`, L.W / 2, footerY);
-    footerY += 38;
-  }
+    if (style.showId) {
+      ctx.fillStyle = footerColor;
+      ctx.font = `600 24px ${family}`;
+      ctx.fillText(`Cartón Nº ${pad(card.id)}`, gx + L.gw / 2, gy + L.gh + 26);
+    }
+  });
+
   if (hasOwner) {
     const label = `Pertenece a: ${ownerName}`;
     let size = 24;
     ctx.font = `600 ${size}px ${family}`;
-    while (ctx.measureText(label).width > L.gw && size > 14) {
+    const maxOwnerW = L.W - L.margin * 2;
+    while (ctx.measureText(label).width > maxOwnerW && size > 14) {
       size -= 2;
       ctx.font = `600 ${size}px ${family}`;
     }
     ctx.fillStyle = footerColor;
-    ctx.fillText(label, L.W / 2, footerY);
+    ctx.fillText(label, L.W / 2, L.H - 36);
   }
   return cv;
 }
 
 /* ---------- Galería ---------- */
+function getImageGroups() {
+  const size = state.cardsPerImage || 1;
+  const groups = [];
+  for (let i = 0; i < state.cards.length; i += size) {
+    groups.push(state.cards.slice(i, i + size));
+  }
+  return groups;
+}
+
+function groupMetaText(group) {
+  if (group.length === 1) return `Cartón Nº ${pad(group[0].id)}`;
+  return `Cartones Nº ${pad(group[0].id)} - ${pad(group[group.length - 1].id)}`;
+}
+
+function groupFileName(group, fmt) {
+  if (group.length === 1) return `carton_${pad(group[0].id)}.${fmt}`;
+  return `cartones_${pad(group[0].id)}-${pad(group[group.length - 1].id)}.${fmt}`;
+}
+
 function updateInfo() {
-  $('selInfo').textContent = selected.size ? `${selected.size} seleccionado(s)` : '';
+  $('selInfo').textContent = selected.size ? `${selected.size} seleccionada(s)` : '';
 }
 
 function updateStats() {
-  $('stats').textContent = `Cartones en la galería: ${state.cards.length} · Combinaciones registradas (nunca se repiten): ${state.seen.length}`;
+  const groups = getImageGroups();
+  if (state.cardsPerImage > 1) {
+    $('stats').textContent = `Cartones en la galería: ${state.cards.length} (${groups.length} imagen(es) de ${state.cardsPerImage}) · Combinaciones registradas (nunca se repiten): ${state.seen.length}`;
+  } else {
+    $('stats').textContent = `Cartones en la galería: ${state.cards.length} · Combinaciones registradas (nunca se repiten): ${state.seen.length}`;
+  }
 }
 
 function renderGallery() {
-  // quitar de la selección los que ya no existen
-  const ids = new Set(state.cards.map(c => c.id));
-  [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
+  const groups = getImageGroups();
+  const groupKeys = new Set(groups.map(gr => gr[0].id));
+  [...selected].forEach(id => { if (!groupKeys.has(id)) selected.delete(id); });
 
   const g = $('gallery');
   g.innerHTML = '';
-  state.cards.forEach(card => {
+  groups.forEach(group => {
+    const key = group[0].id;
     const div = document.createElement('div');
-    div.className = 'card-item' + (selected.has(card.id) ? ' sel' : '');
-    let cv = renderCard(card, state.style, 1, false);
+    div.className = 'card-item' + (selected.has(key) ? ' sel' : '');
+    let cv = renderImage(group, state.style, 1, false);
     div.appendChild(cv);
     const meta = document.createElement('div');
     meta.className = 'meta';
-    meta.textContent = `Cartón Nº ${pad(card.id)}`;
+    meta.textContent = groupMetaText(group);
     div.appendChild(meta);
     const ownerRow = document.createElement('div');
     ownerRow.className = 'owner-row';
@@ -466,12 +559,12 @@ function renderGallery() {
     ownerInput.type = 'text';
     ownerInput.placeholder = 'Nombre';
     ownerInput.maxLength = 40;
-    ownerInput.value = card.owner || '';
+    ownerInput.value = group[0].owner || '';
     ownerInput.onclick = e => e.stopPropagation();
     ownerInput.oninput = () => {
-      card.owner = ownerInput.value;
+      group.forEach(c => { c.owner = ownerInput.value; });
       save();
-      const nextCv = renderCard(card, state.style, 1, false);
+      const nextCv = renderImage(group, state.style, 1, false);
       div.replaceChild(nextCv, cv);
       cv = nextCv;
     };
@@ -479,8 +572,8 @@ function renderGallery() {
     ownerRow.appendChild(ownerInput);
     div.appendChild(ownerRow);
     div.onclick = () => {
-      if (selected.has(card.id)) selected.delete(card.id);
-      else selected.add(card.id);
+      if (selected.has(key)) selected.delete(key);
+      else selected.add(key);
       renderGallery();
     };
     g.appendChild(div);
@@ -491,7 +584,7 @@ function renderGallery() {
 }
 
 $('btnSelAll').onclick = () => {
-  state.cards.forEach(c => selected.add(c.id));
+  getImageGroups().forEach(gr => selected.add(gr[0].id));
   renderGallery();
 };
 $('btnSelNone').onclick = () => {
@@ -499,11 +592,16 @@ $('btnSelNone').onclick = () => {
   renderGallery();
 };
 $('btnDelSel').onclick = () => {
-  if (!selected.size) return alert('Primero selecciona los cartones que quieres borrar.');
-  if (!confirm(`¿Borrar ${selected.size} cartón(es)? Seguirán registrados, así que nunca se volverán a generar.`)) return;
-  state.cards = state.cards.filter(c => !selected.has(c.id));
+  if (!selected.size) return alert('Primero selecciona las imágenes que quieres borrar.');
+  if (!confirm(`¿Borrar ${selected.size} imagen(es) seleccionada(s)? Sus cartones seguirán registrados, así que nunca se volverán a generar.`)) return;
+  const idsToDelete = new Set();
+  getImageGroups().forEach(gr => {
+    if (selected.has(gr[0].id)) gr.forEach(c => idsToDelete.add(c.id));
+  });
+  state.cards = state.cards.filter(c => !idsToDelete.has(c.id));
   selected.clear();
   save();
+  syncGenerationControls();
   renderGallery();
 };
 $('btnClear').onclick = () => {
@@ -512,16 +610,18 @@ $('btnClear').onclick = () => {
   state.cards = [];
   selected.clear();
   save();
+  syncGenerationControls();
   renderGallery();
 };
 $('btnResetHistory').onclick = () => {
-  if (!state.cards.length && !state.seen.length && state.nextId === 1) return;
-  if (!confirm('¿Borrar todo el historial? Se eliminarán todos los cartones de la galería y las combinaciones guardadas para no repetirse.')) return;
+  if (!isConfigLocked()) return;
+  if (!confirm('¿Resetear todos los datos? Se eliminarán todos los cartones de la galería, las combinaciones guardadas y se desbloqueará la cantidad de cartones por imagen.')) return;
   state.cards = [];
   state.seen = [];
   state.nextId = 1;
   selected.clear();
   save();
+  syncGenerationControls();
   renderGallery();
 };
 
@@ -599,14 +699,14 @@ function download(blob, name) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
-async function exportPDF(list, scale) {
+async function exportPDF(groups, scale) {
   const jsPDF = window.jspdf && window.jspdf.jsPDF;
   if (!jsPDF) return alert('No se pudo cargar la librería de PDF. Revisa tu conexión a internet.');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageH = 297, m = 15, w = 210 - 2 * m;
   let y = m;
-  for (const card of list) {
-    const cv = renderCard(card, state.style, scale, true);
+  for (const group of groups) {
+    const cv = renderImage(group, state.style, scale, true);
     const h = w * cv.height / cv.width;
     if (y + h > pageH - m) { doc.addPage(); y = m; }
     doc.addImage(cv.toDataURL('image/jpeg', 0.95), 'JPEG', m, y, w, h);
@@ -616,7 +716,8 @@ async function exportPDF(list, scale) {
 }
 
 $('btnExport').onclick = async () => {
-  const list = selected.size ? state.cards.filter(c => selected.has(c.id)) : state.cards;
+  const allGroups = getImageGroups();
+  const list = selected.size ? allGroups.filter(gr => selected.has(gr[0].id)) : allGroups;
   if (!list.length) return alert('No hay cartones para exportar. Genera algunos primero.');
   const fmt = $('exFormat').value;
   const scale = Number($('exScale').value);
@@ -624,16 +725,17 @@ $('btnExport').onclick = async () => {
   if (fmt === 'pdf') return exportPDF(list, scale);
 
   const mime = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[fmt];
-  for (const card of list) {
-    const cv = renderCard(card, state.style, scale, fmt === 'jpg');
+  for (const group of list) {
+    const cv = renderImage(group, state.style, scale, fmt === 'jpg');
     const blob = await new Promise(res => cv.toBlob(res, mime, 0.95));
-    download(blob, `carton_${pad(card.id)}.${fmt}`);
+    download(blob, groupFileName(group, fmt));
     await sleep(300);
   }
 };
 
 /* ---------- Inicio ---------- */
 fillForm();
+syncGenerationControls();
 renderGallery();
 </script>
 </body>
