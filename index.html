@@ -128,6 +128,7 @@
       <button class="light" id="btnSelNone">Quitar selección</button>
       <button class="danger" id="btnDelSel">Borrar seleccionados</button>
       <button class="danger" id="btnClear">Vaciar galería</button>
+      <button class="danger" id="btnResetHistory">Borrar historial</button>
     </div>
     <p class="muted" id="empty">Aún no hay cartones. Elige cuántos quieres y pulsa "Generar cartones".</p>
     <div id="gallery" class="gallery"></div>
@@ -509,6 +510,16 @@ $('btnClear').onclick = () => {
   if (!state.cards.length) return;
   if (!confirm('¿Vaciar la galería? Los cartones se quitan de la vista, pero siguen registrados para no repetirse.')) return;
   state.cards = [];
+  selected.clear();
+  save();
+  renderGallery();
+};
+$('btnResetHistory').onclick = () => {
+  if (!state.cards.length && !state.seen.length && state.nextId === 1) return;
+  if (!confirm('¿Borrar todo el historial? Se eliminarán todos los cartones de la galería y las combinaciones guardadas para no repetirse.')) return;
+  state.cards = [];
+  state.seen = [];
+  state.nextId = 1;
   selected.clear();
   save();
   renderGallery();
