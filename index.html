@@ -35,6 +35,9 @@
   .card-item.sel{border-color:var(--accent);box-shadow:0 0 0 3px #c7d2fe}
   .card-item canvas{width:100%;height:auto;display:block;border-radius:6px}
   .card-item .meta{font-size:12px;color:var(--muted);text-align:center;margin-top:4px}
+  .card-item .owner-row{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12px;color:var(--muted)}
+  .card-item .owner-row span{white-space:nowrap}
+  .card-item .owner-row input{padding:4px 6px;font-size:12px;border-radius:6px}
 </style>
 </head>
 <body>
@@ -61,11 +64,14 @@
       <button class="light" data-preset="oceano">Océano</button>
       <button class="light" data-preset="noche">Noche</button>
       <button class="light" data-preset="minimal">Minimal</button>
+      <button class="light" data-preset="navidad">🎄 Navidad</button>
     </div>
     <label>Título</label>
     <input type="text" id="s_title" maxlength="30">
     <label class="inline"><input type="checkbox" id="s_showTitle"> Mostrar título</label>
     <label class="inline"><input type="checkbox" id="s_showId"> Mostrar número de cartón</label>
+    <label class="inline"><input type="checkbox" id="s_showOwner"> Mostrar "Pertenece a"</label>
+    <label class="inline"><input type="checkbox" id="s_christmas"> Decoración navideña</label>
     <label>Tipografía</label>
     <select id="s_font">
       <option>Arial</option>
@@ -137,13 +143,14 @@ const pad = n => String(n).padStart(4, '0');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const PRESETS = {
-  clasico: { font:'Georgia', bg:'#fff8e7', titleColor:'#7c2d12', lineColor:'#7c2d12', textColor:'#1f2937', cellBg:'#ffffff', gridWidth:3, radius:24 },
-  oceano:  { font:'Trebuchet MS', bg:'#e0f2fe', titleColor:'#0369a1', lineColor:'#0284c7', textColor:'#0c4a6e', cellBg:'#ffffff', gridWidth:2, radius:28 },
-  noche:   { font:'Verdana', bg:'#111827', titleColor:'#fbbf24', lineColor:'#fbbf24', textColor:'#f9fafb', cellBg:'#1f2937', gridWidth:2, radius:12 },
-  minimal: { font:'Arial', bg:'#ffffff', titleColor:'#000000', lineColor:'#000000', textColor:'#000000', cellBg:'#ffffff', gridWidth:1, radius:0 }
+  clasico: { font:'Georgia', bg:'#fff8e7', titleColor:'#7c2d12', lineColor:'#7c2d12', textColor:'#1f2937', cellBg:'#ffffff', gridWidth:3, radius:24, christmas:false },
+  oceano:  { font:'Trebuchet MS', bg:'#e0f2fe', titleColor:'#0369a1', lineColor:'#0284c7', textColor:'#0c4a6e', cellBg:'#ffffff', gridWidth:2, radius:28, christmas:false },
+  noche:   { font:'Verdana', bg:'#111827', titleColor:'#fbbf24', lineColor:'#fbbf24', textColor:'#f9fafb', cellBg:'#1f2937', gridWidth:2, radius:12, christmas:false },
+  minimal: { font:'Arial', bg:'#ffffff', titleColor:'#000000', lineColor:'#000000', textColor:'#000000', cellBg:'#ffffff', gridWidth:1, radius:0, christmas:false },
+  navidad: { font:'Georgia', bg:'#991b1b', titleColor:'#fde047', lineColor:'#166534', textColor:'#14532d', cellBg:'#fffbeb', gridWidth:3, radius:24, christmas:true }
 };
-const DEFAULT_STYLE = { title:'BINGO', showTitle:true, showId:true, ...PRESETS.clasico };
-const STYLE_IDS = ['s_title','s_showTitle','s_showId','s_font','s_bg','s_titleColor','s_lineColor','s_textColor','s_cellBg','s_grid','s_radius'];
+const DEFAULT_STYLE = { title:'BINGO', showTitle:true, showId:true, showOwner:true, ...PRESETS.clasico };
+const STYLE_IDS = ['s_title','s_showTitle','s_showId','s_showOwner','s_christmas','s_font','s_bg','s_titleColor','s_lineColor','s_textColor','s_cellBg','s_grid','s_radius'];
 
 /* ---------- Estado y almacenamiento ---------- */
 function loadState() {
@@ -215,7 +222,7 @@ $('btnGen').onclick = () => {
       sig = signature(grid);
     } while (seen.has(sig));
     seen.add(sig);
-    state.cards.push({ id: state.nextId++, grid });
+    state.cards.push({ id: state.nextId++, grid, owner: '' });
   }
   state.seen = [...seen];
   save();
@@ -223,10 +230,11 @@ $('btnGen').onclick = () => {
 };
 
 /* ---------- Dibujo del cartón (canvas) ---------- */
-function layout(style) {
+function layout(style, hasOwner) {
   const gx = 40, gw = 820, cw = gw / 9, ch = 96, gh = ch * 3;
   const gy = style.showTitle ? 130 : 40;
-  const H = gy + gh + (style.showId ? 80 : 40);
+  const footerH = (style.showId ? 40 : 0) + (hasOwner ? 38 : 0);
+  const H = gy + gh + (footerH ? footerH + 40 : 40);
   return { W: BASE_W, H, gx, gy, gw, cw, ch, gh };
 }
 
@@ -241,8 +249,116 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function drawSnowflake(ctx, x, y, r, color, alpha) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = Math.max(1.5, r * 0.14);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -r);
+    ctx.moveTo(0, -r * 0.55);
+    ctx.lineTo(-r * 0.25, -r * 0.8);
+    ctx.moveTo(0, -r * 0.55);
+    ctx.lineTo(r * 0.25, -r * 0.8);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawStar(ctx, x, y, r, color, alpha) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.42;
+    const angle = (Math.PI / 5) * i - Math.PI / 2;
+    const px = Math.cos(angle) * rad;
+    const py = Math.sin(angle) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHolly(ctx, x, y, size, flip) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(flip ? -1 : 1, 1);
+  const drawLeaf = (angle) => {
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.fillStyle = '#15803d';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(size * 0.45, -size * 0.45, size, -size * 0.1);
+    ctx.quadraticCurveTo(size * 0.55, size * 0.35, 0, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawLeaf(-0.45);
+  drawLeaf(0.35);
+  const berries = [
+    [0, 0],
+    [size * 0.18, -size * 0.14],
+    [size * 0.16, size * 0.14]
+  ];
+  berries.forEach(([bx, by]) => {
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(bx, by, size * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fecaca';
+    ctx.beginPath();
+    ctx.arc(bx - size * 0.04, by - size * 0.04, size * 0.04, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawChristmasDecor(ctx, L, style) {
+  const padInset = 14;
+  roundRect(ctx, padInset, padInset, L.W - padInset * 2, L.H - padInset * 2, Math.max(4, style.radius - 10));
+  ctx.strokeStyle = style.titleColor;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  const flakes = [
+    [62, 52, 16, 0.28],
+    [135, 88, 11, 0.22],
+    [L.W - 62, 52, 16, 0.28],
+    [L.W - 135, 88, 11, 0.22],
+    [68, L.H - 48, 14, 0.25],
+    [L.W - 68, L.H - 48, 14, 0.25],
+    [180, L.H - 36, 10, 0.2],
+    [L.W - 180, L.H - 36, 10, 0.2]
+  ];
+  flakes.forEach(([fx, fy, fr, fa]) => drawSnowflake(ctx, fx, fy, fr, '#ffffff', fa));
+
+  if (style.showTitle) {
+    drawStar(ctx, 210, 62, 14, style.titleColor, 0.9);
+    drawStar(ctx, L.W - 210, 62, 14, style.titleColor, 0.9);
+  }
+
+  drawHolly(ctx, 32, 34, 34, false);
+  drawHolly(ctx, L.W - 32, 34, 34, true);
+}
+
 function renderCard(card, style, scale = 1, opaque = false) {
-  const L = layout(style);
+  const ownerName = (card.owner || '').trim();
+  const hasOwner = style.showOwner && Boolean(ownerName);
+  const L = layout(style, hasOwner);
   const cv = document.createElement('canvas');
   cv.width = Math.round(L.W * scale);
   cv.height = Math.round(L.H * scale);
@@ -254,6 +370,10 @@ function renderCard(card, style, scale = 1, opaque = false) {
   roundRect(ctx, 0, 0, L.W, L.H, style.radius);
   ctx.fillStyle = style.bg;
   ctx.fill();
+
+  if (style.christmas) {
+    drawChristmasDecor(ctx, L, style);
+  }
 
   const family = `"${style.font}", Arial, sans-serif`;
   ctx.textAlign = 'center';
@@ -290,11 +410,24 @@ function renderCard(card, style, scale = 1, opaque = false) {
     }
   }
 
-  // Número de cartón
+  let footerY = L.gy + L.gh + 40;
+  const footerColor = style.christmas ? style.titleColor : style.textColor;
   if (style.showId) {
-    ctx.fillStyle = style.textColor;
+    ctx.fillStyle = footerColor;
     ctx.font = `600 24px ${family}`;
-    ctx.fillText(`Cartón Nº ${pad(card.id)}`, L.W / 2, L.gy + L.gh + 40);
+    ctx.fillText(`Cartón Nº ${pad(card.id)}`, L.W / 2, footerY);
+    footerY += 38;
+  }
+  if (hasOwner) {
+    const label = `Pertenece a: ${ownerName}`;
+    let size = 24;
+    ctx.font = `600 ${size}px ${family}`;
+    while (ctx.measureText(label).width > L.gw && size > 14) {
+      size -= 2;
+      ctx.font = `600 ${size}px ${family}`;
+    }
+    ctx.fillStyle = footerColor;
+    ctx.fillText(label, L.W / 2, footerY);
   }
   return cv;
 }
@@ -318,12 +451,32 @@ function renderGallery() {
   state.cards.forEach(card => {
     const div = document.createElement('div');
     div.className = 'card-item' + (selected.has(card.id) ? ' sel' : '');
-    const cv = renderCard(card, state.style, 1, false);
+    let cv = renderCard(card, state.style, 1, false);
     div.appendChild(cv);
     const meta = document.createElement('div');
     meta.className = 'meta';
     meta.textContent = `Cartón Nº ${pad(card.id)}`;
     div.appendChild(meta);
+    const ownerRow = document.createElement('div');
+    ownerRow.className = 'owner-row';
+    const ownerLabel = document.createElement('span');
+    ownerLabel.textContent = 'Pertenece a:';
+    const ownerInput = document.createElement('input');
+    ownerInput.type = 'text';
+    ownerInput.placeholder = 'Nombre';
+    ownerInput.maxLength = 40;
+    ownerInput.value = card.owner || '';
+    ownerInput.onclick = e => e.stopPropagation();
+    ownerInput.oninput = () => {
+      card.owner = ownerInput.value;
+      save();
+      const nextCv = renderCard(card, state.style, 1, false);
+      div.replaceChild(nextCv, cv);
+      cv = nextCv;
+    };
+    ownerRow.appendChild(ownerLabel);
+    ownerRow.appendChild(ownerInput);
+    div.appendChild(ownerRow);
     div.onclick = () => {
       if (selected.has(card.id)) selected.delete(card.id);
       else selected.add(card.id);
@@ -367,6 +520,8 @@ function fillForm() {
   $('s_title').value = s.title;
   $('s_showTitle').checked = s.showTitle;
   $('s_showId').checked = s.showId;
+  $('s_showOwner').checked = s.showOwner;
+  $('s_christmas').checked = Boolean(s.christmas);
   $('s_font').value = s.font;
   $('s_bg').value = s.bg;
   $('s_titleColor').value = s.titleColor;
@@ -384,6 +539,8 @@ function readForm() {
     title: $('s_title').value.slice(0, 30),
     showTitle: $('s_showTitle').checked,
     showId: $('s_showId').checked,
+    showOwner: $('s_showOwner').checked,
+    christmas: $('s_christmas').checked,
     font: $('s_font').value,
     bg: $('s_bg').value,
     titleColor: $('s_titleColor').value,
