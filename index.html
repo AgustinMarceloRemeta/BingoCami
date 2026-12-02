@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generador de cartones de bingo 1–90</title>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<style>
+  :root{--accent:#4f46e5;--bg:#f3f4f6;--panel:#fff;--text:#1f2937;--muted:#6b7280;--border:#e5e7eb}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,Arial,sans-serif;background:var(--bg);color:var(--text)}
+  header{background:var(--accent);color:#fff;padding:16px 24px}
+  header h1{margin:0;font-size:22px}
+  .layout{display:grid;grid-template-columns:340px 1fr;gap:20px;padding:20px;align-items:start}
+  @media(max-width:900px){.layout{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px}
+  .panel h2{font-size:16px;margin:0 0 10px}
+  label{display:block;font-size:13px;color:var(--muted);margin:8px 0 4px}
+  label.inline{display:flex;align-items:center;gap:6px;color:var(--text)}
+  input[type=number],input[type=text],select{width:100%;padding:7px 8px;border:1px solid var(--border);border-radius:8px;font-size:14px}
+  input[type=color]{width:100%;height:32px;border:none;padding:0;background:none;cursor:pointer}
+  input[type=range]{width:100%}
+  input[type=checkbox]{width:16px;height:16px}
+  button{background:var(--accent);color:#fff;border:none;border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer;margin:4px 4px 4px 0}
+  button.light{background:#e5e7eb;color:var(--text)}
+  button.danger{background:#dc2626}
+  .presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .muted{font-size:13px;color:var(--muted);margin:8px 0 0}
+  .toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+  .toolbar h2{margin:0 12px 0 0;font-size:16px}
+  .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-top:10px}
+  .card-item{background:#fff;border:2px solid var(--border);border-radius:10px;padding:6px;cursor:pointer;user-select:none}
+  .card-item.sel{border-color:var(--accent);box-shadow:0 0 0 3px #c7d2fe}
+  .card-item canvas{width:100%;height:auto;display:block;border-radius:6px}
+  .card-item .meta{font-size:12px;color:var(--muted);text-align:center;margin-top:4px}
+</style>
+</head>
+<body>
+<header><h1>🎱 Generador de cartones de bingo (1–90)</h1></header>
+
+<div class="layout">
+<aside>
+  <section class="panel">
+    <h2>1. Generar cartones</h2>
+    <label for="qty">¿Cuántos cartones quieres generar juntos?</label>
+    <input type="number" id="qty" min="1" max="500" value="2">
+    <button id="btnGen">Generar cartones</button>
+    <p class="muted">Ningún cartón se repite nunca, aunque lo borres de la galería.</p>
+    <p class="muted" id="stats"></p>
+  </section>
+
+  <section class="panel">
+    <h2>2. Estética</h2>
+    <div class="presets">
+      <button class="light" data-preset="clasico">Clásico</button>
+      <button class="light" data-preset="oceano">Océano</button>
+      <button class="light" data-preset="noche">Noche</button>
+      <button class="light" data-preset="minimal">Minimal</button>
+    </div>
+    <label>Título</label>
+    <input type="text" id="s_title" maxlength="30">
+    <label class="inline"><input type="checkbox" id="s_showTitle"> Mostrar título</label>
+    <label class="inline"><input type="checkbox" id="s_showId"> Mostrar número de cartón</label>
+    <label>Tipografía</label>
+    <select id="s_font">
+      <option>Arial</option>
+      <option>Verdana</option>
+      <option>Georgia</option>
+      <option>Times New Roman</option>
+      <option>Trebuchet MS</option>
+      <option>Tahoma</option>
+      <option>Courier New</option>
+      <option>Impact</option>
+    </select>
+    <div class="row2">
+      <div><label>Fondo</label><input type="color" id="s_bg"></div>
+      <div><label>Color del título</label><input type="color" id="s_titleColor"></div>
+      <div><label>Líneas</label><input type="color" id="s_lineColor"></div>
+      <div><label>Números</label><input type="color" id="s_textColor"></div>
+      <div><label>Celdas</label><input type="color" id="s_cellBg"></div>
+    </div>
+    <label>Grosor de líneas: <span id="v_grid"></span></label>
+    <input type="range" id="s_grid" min="1" max="8">
+    <label>Esquinas redondeadas: <span id="v_radius"></span></label>
+    <input type="range" id="s_radius" min="0" max="60">
+    <button class="light" id="btnReset">Restablecer estética</button>
+  </section>
+
+  <section class="panel">
+    <h2>3. Exportar</h2>
+    <label for="exFormat">Formato</label>
+    <select id="exFormat">
+      <option value="png">PNG</option>
+      <option value="jpg">JPG</option>
+      <option value="webp">WEBP</option>
+      <option value="pdf">PDF (todos en un archivo)</option>
+    </select>
+    <label for="exScale">Calidad</label>
+    <select id="exScale">
+      <option value="1">Normal (900 px)</option>
+      <option value="2" selected>Alta (1800 px)</option>
+      <option value="3">Muy alta (2700 px)</option>
+    </select>
+    <button id="btnExport">Exportar</button>
+    <p class="muted">Si hay cartones seleccionados en la galería, se exportan solo esos; si no, se exportan todos. Con PNG, JPG o WEBP, si son muchos, el navegador puede pedirte permiso para descargas múltiples.</p>
+  </section>
+</aside>
+
+<main>
+  <section class="panel">
+    <div class="toolbar">
+      <h2>Galería</h2>
+      <span class="muted" id="selInfo" style="margin:0"></span>
+    </div>
+    <div class="toolbar">
+      <button class="light" id="btnSelAll">Seleccionar todos</button>
+      <button class="light" id="btnSelNone">Quitar selección</button>
+      <button class="danger" id="btnDelSel">Borrar seleccionados</button>
+      <button class="danger" id="btnClear">Vaciar galería</button>
+    </div>
+    <p class="muted" id="empty">Aún no hay cartones. Elige cuántos quieres y pulsa "Generar cartones".</p>
+    <div id="gallery" class="gallery"></div>
+  </section>
+</main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'bingo90_app_v1';
+const BASE_W = 900;
+const pad = n => String(n).padStart(4, '0');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const PRESETS = {
+  clasico: { font:'Georgia', bg:'#fff8e7', titleColor:'#7c2d12', lineColor:'#7c2d12', textColor:'#1f2937', cellBg:'#ffffff', gridWidth:3, radius:24 },
+  oceano:  { font:'Trebuchet MS', bg:'#e0f2fe', titleColor:'#0369a1', lineColor:'#0284c7', textColor:'#0c4a6e', cellBg:'#ffffff', gridWidth:2, radius:28 },
+  noche:   { font:'Verdana', bg:'#111827', titleColor:'#fbbf24', lineColor:'#fbbf24', textColor:'#f9fafb', cellBg:'#1f2937', gridWidth:2, radius:12 },
+  minimal: { font:'Arial', bg:'#ffffff', titleColor:'#000000', lineColor:'#000000', textColor:'#000000', cellBg:'#ffffff', gridWidth:1, radius:0 }
+};
+const DEFAULT_STYLE = { title:'BINGO', showTitle:true, showId:true, ...PRESETS.clasico };
+const STYLE_IDS = ['s_title','s_showTitle','s_showId','s_font','s_bg','s_titleColor','s_lineColor','s_textColor','s_cellBg','s_grid','s_radius'];
+
+/* ---------- Estado y almacenamiento ---------- */
+function loadState() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!s) s = {};
+  return {
+    cards: Array.isArray(s.cards) ? s.cards : [],
+    seen: Array.isArray(s.seen) ? s.seen : [],   // registro de combinaciones usadas (nunca se borra)
+    nextId: s.nextId || 1,
+    style: { ...DEFAULT_STYLE, ...(s.style || {}) }
+  };
+}
+let state = loadState();
+const selected = new Set();
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+/* ---------- Generación de cartones (90 bolas) ---------- */
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+// Cartón: 3 filas x 9 columnas, 5 números por fila, 15 en total.
+// Columna 1: 1-9, columna 2: 10-19, ... columna 9: 80-90. Cada columna tiene 1 a 3 números, en orden ascendente.
+function makeCard() {
+  while (true) {
+    const colCount = Array(9).fill(0);
+    const mask = [0, 1, 2].map(() => Array(9).fill(false));
+    for (let r = 0; r < 3; r++) {
+      shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]).slice(0, 5).forEach(c => {
+        mask[r][c] = true;
+        colCount[c]++;
+      });
+    }
+    if (colCount.some(n => n === 0)) continue; // cada columna debe tener al menos un número
+
+    const grid = [0, 1, 2].map(() => Array(9).fill(null));
+    for (let c = 0; c < 9; c++) {
+      const lo = c === 0 ? 1 : c * 10;
+      const hi = c === 8 ? 90 : c * 10 + 9;
+      const pool = [];
+      for (let n = lo; n <= hi; n++) pool.push(n);
+      const picks = shuffle(pool).slice(0, colCount[c]).sort((a, b) => a - b);
+      const rows = [0, 1, 2].filter(r => mask[r][c]);
+      rows.forEach((r, i) => { grid[r][c] = picks[i]; });
+    }
+    return grid;
+  }
+}
+
+function signature(grid) {
+  return grid.map(row => row.map(v => (v === null ? 0 : v)).join(',')).join('|');
+}
+
+$('btnGen').onclick = () => {
+  const qty = Math.min(500, Math.max(1, parseInt($('qty').value, 10) || 1));
+  const seen = new Set(state.seen);
+  for (let i = 0; i < qty; i++) {
+    let grid, sig;
+    do {
+      grid = makeCard();
+      sig = signature(grid);
+    } while (seen.has(sig));
+    seen.add(sig);
+    state.cards.push({ id: state.nextId++, grid });
+  }
+  state.seen = [...seen];
+  save();
+  renderGallery();
+};
+
+/* ---------- Dibujo del cartón (canvas) ---------- */
+function layout(style) {
+  const gx = 40, gw = 820, cw = gw / 9, ch = 96, gh = ch * 3;
+  const gy = style.showTitle ? 130 : 40;
+  const H = gy + gh + (style.showId ? 80 : 40);
+  return { W: BASE_W, H, gx, gy, gw, cw, ch, gh };
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function renderCard(card, style, scale = 1, opaque = false) {
+  const L = layout(style);
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(L.W * scale);
+  cv.height = Math.round(L.H * scale);
+  const ctx = cv.getContext('2d');
+  ctx.scale(scale, scale);
+
+  if (opaque) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, L.W, L.H); }
+
+  roundRect(ctx, 0, 0, L.W, L.H, style.radius);
+  ctx.fillStyle = style.bg;
+  ctx.fill();
+
+  const family = `"${style.font}", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Título (se reduce el tamaño si es muy largo)
+  if (style.showTitle && style.title && style.title.trim()) {
+    let size = 64;
+    ctx.font = `bold ${size}px ${family}`;
+    while (ctx.measureText(style.title).width > L.gw && size > 20) {
+      size -= 4;
+      ctx.font = `bold ${size}px ${family}`;
+    }
+    ctx.fillStyle = style.titleColor;
+    ctx.fillText(style.title, L.W / 2, 62);
+  }
+
+  // Cuadrícula 3 x 9
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 9; c++) {
+      const x = L.gx + c * L.cw;
+      const y = L.gy + r * L.ch;
+      ctx.fillStyle = style.cellBg;
+      ctx.fillRect(x, y, L.cw, L.ch);
+      ctx.strokeStyle = style.lineColor;
+      ctx.lineWidth = style.gridWidth;
+      ctx.strokeRect(x, y, L.cw, L.ch);
+      const n = card.grid[r][c];
+      if (n !== null) {
+        ctx.fillStyle = style.textColor;
+        ctx.font = `bold 44px ${family}`;
+        ctx.fillText(String(n), x + L.cw / 2, y + L.ch / 2 + 2);
+      }
+    }
+  }
+
+  // Número de cartón
+  if (style.showId) {
+    ctx.fillStyle = style.textColor;
+    ctx.font = `600 24px ${family}`;
+    ctx.fillText(`Cartón Nº ${pad(card.id)}`, L.W / 2, L.gy + L.gh + 40);
+  }
+  return cv;
+}
+
+/* ---------- Galería ---------- */
+function updateInfo() {
+  $('selInfo').textContent = selected.size ? `${selected.size} seleccionado(s)` : '';
+}
+
+function updateStats() {
+  $('stats').textContent = `Cartones en la galería: ${state.cards.length} · Combinaciones registradas (nunca se repiten): ${state.seen.length}`;
+}
+
+function renderGallery() {
+  // quitar de la selección los que ya no existen
+  const ids = new Set(state.cards.map(c => c.id));
+  [...selected].forEach(id => { if (!ids.has(id)) selected.delete(id); });
+
+  const g = $('gallery');
+  g.innerHTML = '';
+  state.cards.forEach(card => {
+    const div = document.createElement('div');
+    div.className = 'card-item' + (selected.has(card.id) ? ' sel' : '');
+    const cv = renderCard(card, state.style, 1, false);
+    div.appendChild(cv);
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `Cartón Nº ${pad(card.id)}`;
+    div.appendChild(meta);
+    div.onclick = () => {
+      if (selected.has(card.id)) selected.delete(card.id);
+      else selected.add(card.id);
+      renderGallery();
+    };
+    g.appendChild(div);
+  });
+  $('empty').style.display = state.cards.length ? 'none' : 'block';
+  updateInfo();
+  updateStats();
+}
+
+$('btnSelAll').onclick = () => {
+  state.cards.forEach(c => selected.add(c.id));
+  renderGallery();
+};
+$('btnSelNone').onclick = () => {
+  selected.clear();
+  renderGallery();
+};
+$('btnDelSel').onclick = () => {
+  if (!selected.size) return alert('Primero selecciona los cartones que quieres borrar.');
+  if (!confirm(`¿Borrar ${selected.size} cartón(es)? Seguirán registrados, así que nunca se volverán a generar.`)) return;
+  state.cards = state.cards.filter(c => !selected.has(c.id));
+  selected.clear();
+  save();
+  renderGallery();
+};
+$('btnClear').onclick = () => {
+  if (!state.cards.length) return;
+  if (!confirm('¿Vaciar la galería? Los cartones se quitan de la vista, pero siguen registrados para no repetirse.')) return;
+  state.cards = [];
+  selected.clear();
+  save();
+  renderGallery();
+};
+
+/* ---------- Estética ---------- */
+function fillForm() {
+  const s = state.style;
+  $('s_title').value = s.title;
+  $('s_showTitle').checked = s.showTitle;
+  $('s_showId').checked = s.showId;
+  $('s_font').value = s.font;
+  $('s_bg').value = s.bg;
+  $('s_titleColor').value = s.titleColor;
+  $('s_lineColor').value = s.lineColor;
+  $('s_textColor').value = s.textColor;
+  $('s_cellBg').value = s.cellBg;
+  $('s_grid').value = s.gridWidth;
+  $('s_radius').value = s.radius;
+  $('v_grid').textContent = s.gridWidth;
+  $('v_radius').textContent = s.radius;
+}
+
+function readForm() {
+  state.style = {
+    title: $('s_title').value.slice(0, 30),
+    showTitle: $('s_showTitle').checked,
+    showId: $('s_showId').checked,
+    font: $('s_font').value,
+    bg: $('s_bg').value,
+    titleColor: $('s_titleColor').value,
+    lineColor: $('s_lineColor').value,
+    textColor: $('s_textColor').value,
+    cellBg: $('s_cellBg').value,
+    gridWidth: Number($('s_grid').value),
+    radius: Number($('s_radius').value)
+  };
+  $('v_grid').textContent = state.style.gridWidth;
+  $('v_radius').textContent = state.style.radius;
+  save();
+  renderGallery();
+}
+
+STYLE_IDS.forEach(id => {
+  $(id).addEventListener('input', readForm);
+  $(id).addEventListener('change', readForm);
+});
+
+document.querySelectorAll('[data-preset]').forEach(btn => {
+  btn.onclick = () => {
+    const p = PRESETS[btn.dataset.preset];
+    state.style = { ...state.style, ...p }; // conserva título y opciones de mostrar
+    save();
+    fillForm();
+    renderGallery();
+  };
+});
+
+$('btnReset').onclick = () => {
+  state.style = { ...DEFAULT_STYLE };
+  save();
+  fillForm();
+  renderGallery();
+};
+
+/* ---------- Exportación ---------- */
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+async function exportPDF(list, scale) {
+  const jsPDF = window.jspdf && window.jspdf.jsPDF;
+  if (!jsPDF) return alert('No se pudo cargar la librería de PDF. Revisa tu conexión a internet.');
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageH = 297, m = 15, w = 210 - 2 * m;
+  let y = m;
+  for (const card of list) {
+    const cv = renderCard(card, state.style, scale, true);
+    const h = w * cv.height / cv.width;
+    if (y + h > pageH - m) { doc.addPage(); y = m; }
+    doc.addImage(cv.toDataURL('image/jpeg', 0.95), 'JPEG', m, y, w, h);
+    y += h + 8;
+  }
+  doc.save('cartones_bingo.pdf');
+}
+
+$('btnExport').onclick = async () => {
+  const list = selected.size ? state.cards.filter(c => selected.has(c.id)) : state.cards;
+  if (!list.length) return alert('No hay cartones para exportar. Genera algunos primero.');
+  const fmt = $('exFormat').value;
+  const scale = Number($('exScale').value);
+
+  if (fmt === 'pdf') return exportPDF(list, scale);
+
+  const mime = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[fmt];
+  for (const card of list) {
+    const cv = renderCard(card, state.style, scale, fmt === 'jpg');
+    const blob = await new Promise(res => cv.toBlob(res, mime, 0.95));
+    download(blob, `carton_${pad(card.id)}.${fmt}`);
+    await sleep(300);
+  }
+};
+
+/* ---------- Inicio ---------- */
+fillForm();
+renderGallery();
+</script>
+</body>
+</html>
